@@ -26,9 +26,14 @@ GEO Go 要用你自己的 AI 接口 Key 去问 AI。至少接一个平台就能�
 
 ## 元宝（腾讯混元）
 
-1. 打开 https://console.cloud.tencent.com/hunyuan ，用腾讯云账号登录（需要实名），开通混元大模型服务。
-2. 在「API Key 管理」里创建一个 Key，复制下来。
-3. 回到 GEO Go 第 1 步，粘贴到「元宝」那一栏，点「保存并测试」。
+混元已经迁到腾讯云 TokenHub，新开通都走这里。
+
+1. 打开 https://console.cloud.tencent.com/tokenhub/apikey ，用腾讯云账号登录（需要实名）。
+2. 页面上方地域选「广州」，点「创建 API Key」，填个名字，可访问范围选全选，确定后复制 Key。
+3. 打开 https://console.cloud.tencent.com/tokenhub/open-management?regionId=1&tab=tools （开通管理 → 插件），把「联网搜索」打开。不开的话元宝只能凭记忆答，没有信源。
+4. 回到 GEO Go 第 1 步，粘贴到「元宝」那一栏，点「保存并测试」。
+
+模型默认用 hy3，也可以填 hy4。以前在旧混元控制台建过 Key 的也能直接用，模型栏填 hunyuan-turbos-latest。
 
 说明：元宝 App 里还用了 DeepSeek 和微信公众号搜索，混元接口搜到的和 App 不完全一样。
 
