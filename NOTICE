@@ -11,5 +11,9 @@ Copyright (C) 2026 金蝉子
 「GEO Go」名称及标识归 金蝉子 所有，
 不随 AGPL 授权，使用规则见 TRADEMARK.md。
 
-文中出现的豆包、通义千问、DeepSeek、腾讯元宝等名称，是各自权利人的商标，
+文中出现的豆包、通义千问、DeepSeek、腾讯元宝、文心等名称，是各自权利人的商标，
 本项目只用来说明接入的是哪个平台，和这些平台没有合作或授权关系。
+
+第三方组件：
+public/vendor/pdfjs/ 是 Mozilla 的 pdf.js 4.10.38（用来在浏览器里读取 PDF 文字），
+按 Apache License 2.0 发布，许可证原文见 public/vendor/pdfjs/LICENSE。

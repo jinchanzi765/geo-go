@@ -67,11 +67,12 @@ async function s1() {
   S.cfg = await api('GET', '/api/config');
   main(`<h2>1. 接入 AI 平台</h2><p class="lead">填你自己的接口 Key，至少接一个才能跑。Key 只存在本机 geo-data/config.json。还没有 Key？看工具文件夹里的「怎么拿Key.md」。</p>
   <div class="grid2">${Object.entries(S.cfg).map(([id, p]) => `<div class="card"><h3>${p.name} ${p.status ? (p.status.ok ? '<span class="chip ok">已连通 · 联网有信源</span>' : '<span class="chip neg">未连通</span>') : '<span class="chip gray">未测试</span>'}</h3>
+    ${p.note ? `<div class="small mute" style="margin:-4px 0 8px">${esc(p.note)}</div>` : ''}
     <label class="field">${p.keyHint}<input id="k_${id}" type="password" placeholder="${esc(p.key || '粘贴 Key')}"></label>
     <label class="field" style="margin-top:8px">模型<input id="m_${id}" value="${esc(p.model)}"></label>
     ${p.status && !p.status.ok ? `<div class="hint" style="margin:8px 0 0;color:var(--neg)">${esc(p.status.error)}</div>` : ''}
     <div class="row" style="margin-top:10px"><button class="sm" onclick="saveKey('${id}')">保存并测试</button></div></div>`).join('')}</div>
-  <div class="hint">口径说明：这里跑出来的是「接口口径」，和手机 App 里问出来的会有差距。前后两轮用同一个口径比，才有意义。</div>
+  <div class="hint">口径说明：GEO Go 只走接口。接口跑出来的数和手机 App 里问出来的会有差距（App 有自己的搜索和个性化），所以不要拿接口的数和 App 的数比；前后两轮都用接口、用同一批问题比，才有意义。</div>
   <div class="row"><span class="spacer"></span><button onclick="go(2)">下一步：建项目</button></div>`);
 }
 async function saveKey(id) {
@@ -117,7 +118,7 @@ async function s3() {
   S.cfg = await api('GET', '/api/config');
   const runs = await api('GET', '/api/runs?project=' + S.project.id);
   const nq = Object.values(S.project.questions).flat().length;
-  main(`<h2>3. 跑数</h2><p class="lead">每个问题在每个平台问 N 次，每次都是新对话。同一个问题每次答得不一样，所以要多问几次取比例。</p>
+  main(`<h2>3. 跑数</h2><p class="lead">每个问题在每个平台问 N 次，每次都是新对话。同一个问题每次答得不一样，所以要多问几次取比例。第一轮先问 10 次跑通流程；正式测每问 30~50 次，一类 5 种问法合起来到 200 条以上，前后比较才看得出 10 个点的变化。</p>
   <div class="card"><h3>本轮设置 · ${esc(S.project.brand)}</h3>
     <div class="row">${Object.entries(S.cfg).map(([id, p]) => `<label class="row small"><input type="checkbox" id="c_${id}" style="width:auto" ${p.status?.ok ? 'checked' : 'disabled'}> ${p.name}${p.status?.ok ? '' : '（未连通）'}</label>`).join('')}
     <span class="spacer"></span><label class="row small">每问 <input id="times" type="number" min="1" max="50" value="10" style="width:70px" oninput="est()"> 次</label><button id="startBtn" onclick="run()">开始跑</button></div>
@@ -163,7 +164,7 @@ async function s4() {
   const { report, live } = await api('GET', `/api/run?project=${S.project.id}&id=${S.runId}`);
   const cfg = await api('GET', '/api/config');
   const P = Object.entries(report.providers);
-  main(`<h2>4. 诊断</h2><p class="lead">先看这个词要不要做，再看两个 AI 各自引用最多的平台。表里排在前面的平台，就是要去发稿的地方。</p>
+  main(`<h2>4. 诊断</h2><p class="lead">先看这个词要不要做，再看每个 AI 各自引用最多的平台。表里排在前面的平台，就是要去发稿的地方。</p>
   ${live?.status === 'running' ? '<div class="hint">这一轮还在跑，下面是已经回来的部分。</div>' : ''}
   <div class="small mute" style="margin-bottom:10px">本轮 ${report.totals.all} 条，成功 ${report.totals.ok}，失败 ${report.totals.failed}</div>
   ${P.map(([pid, r]) => { const nm = cfg[pid]?.name || pid; if (!r.category.n) return `<div class="card"><h3>${nm} <span class="chip neg">没有数据</span></h3><div class="small">这一轮${nm}的品类问题一条都没跑成功，回第 3 步看报错（常见：欠费、没开通联网、Key 填错）。</div></div>`; return `
@@ -171,7 +172,7 @@ async function s4() {
     <table><tr><th>检查项</th><th>数据</th><th>结果</th></tr>${r.lights.map((l) => `<tr><td>${l.name}</td><td>${esc(l.detail)}</td><td>${l.red ? '<span class="chip warn">亮红灯</span>' : '<span class="chip ok">没问题</span>'}</td></tr>`).join('')}</table>
     <div class="small mute" style="margin-top:6px">亮红灯怎么办：头部占满、你是 0 → 先换一个更细的词；已经 ≥50% → 这个词不用做，每月看一次就行。</div></div>
   <div class="kpis">
-    <div class="kpi"><div class="l">${nm} · 品类提及率</div><div class="v">${pct(r.category.rate)}</div><div class="h">${r.category.n} 条里 ${r.category.hit} 条提到你 · 误差 ${pct(r.category.ci[0])}~${pct(r.category.ci[1])}</div></div>
+    <div class="kpi"><div class="l">${nm} · 品类提及率</div><div class="v">${pct(r.category.rate)}</div><div class="h">${r.category.n} 条里 ${r.category.hit} 条提到你 · 误差 ${pct(r.category.ci[0])}~${pct(r.category.ci[1])}</div><div class="h">${r.category.avgRank ? `平均排第 ${r.category.avgRank.toFixed(1)} · 第1 ${r.category.rankDist[1]} 次 / 第2 ${r.category.rankDist[2]} / 第3 ${r.category.rankDist[3]} / 第4及以后 ${r.category.rankDist['4+']}` : '还没被排上'}</div></div>
     <div class="kpi"><div class="l">AI 给了错误电话</div><div class="v" style="${r.contact.wrongPhones.length ? 'color:var(--neg)' : ''}">${r.contact.wrongPhones.length ? r.contact.wrongPhones.reduce((a, w) => a + w.n, 0) + ' 次' : '没有'}</div><div class="h">${r.contact.wrongPhones.length ? r.contact.wrongPhones.slice(0, 3).map((w) => esc(w.phone)).join('、') : '品牌和联系方式回答里'}</div></div>
     <div class="kpi"><div class="l">联系方式给对</div><div class="v">${pct(r.contact.rate)}</div><div class="h">${r.contact.n} 条联系方式回答</div></div>
     <div class="kpi"><div class="l">信源</div><div class="v">${r.sourceTotal}</div><div class="h">${r.citedOnly ? '品类回答正文里真正引用的' : '品类回答搜到的（这个平台不标引用）'}</div></div></div>
@@ -179,6 +180,7 @@ async function s4() {
     <div class="card"><h3>${nm} · 品类回答里谁被推荐了</h3>${[...r.category.comps.map((c) => [c.name, c.rate, 0]), [S.project.brand, r.category.rate, 1]].sort((a, b) => b[1] - a[1]).map(([n, v, me]) => `<div class="bar"><span>${esc(n)}${me ? ' <span class="chip ok">你</span>' : ''}</span><span class="tr"><span class="f ${me ? '' : 'mute'}" style="display:block;width:${v * 100}%"></span></span><span class="p">${pct(v)}</span></div>`).join('')}</div>
     <div class="card"><h3>${nm} · 引用的信源 <span class="small mute">共 ${r.sourceTotal} 条</span></h3>${r.sources.slice(0, 12).map((s) => `<div class="bar" title="${esc(s.top.map((t) => t.url).join('\n'))}"><span>${esc(s.name)} <span class="small mute">${esc(s.kind)}</span></span><span class="tr"><span class="f" style="display:block;width:${s.pct * 100}%"></span></span><span class="p">${pct(s.pct)}</span></div>`).join('')}</div>
   </div>
+  ${r.category.rivals?.length ? `<div class="card"><h3>${nm} · 对手表 <span class="small mute">品类回答里出现最多的名字、出现次数、平均排第几（按回答里先后顺序）。没标「竞品」的是自动粗提取，可能混了非机构名</span></h3><div class="tbl"><table><tr><th>名字</th><th>出现</th><th>占比</th><th>平均排第几</th></tr>${r.category.rivals.map((c) => `<tr><td>${esc(c.name)} ${c.listed ? '<span class="chip gray">竞品</span>' : ''}</td><td>${c.n} 次</td><td>${pct(c.rate)}</td><td>${c.avgRank ? c.avgRank.toFixed(1) : '—'}</td></tr>`).join('')}</table></div></div>` : ''}
   ${r.recommended.length ? `<div class="card"><h3>${nm} · AI 实际推荐了这些名字 <span class="small mute">自动粗提取，里面可能混了非机构名。挑出真正的竞品，回第 2 步加进竞品栏再看一遍诊断</span></h3><div class="row">${r.recommended.map((c) => `<span class="chip gray">${esc(c.name)} · ${c.n} 次</span>`).join('')}</div></div>` : ''}
   <div class="card"><h3>${nm} · 被引用最多的具体文章</h3><div class="tbl"><table><tr><th>平台</th><th>文章</th><th>次数</th></tr>${r.sources.flatMap((s) => s.top.map((t) => [s.name, t])).sort((a, b) => b[1].n - a[1].n).slice(0, 12).map(([n, t]) => `<tr><td>${esc(n)}</td><td><a href="${esc(t.url)}" target="_blank" rel="noopener">${esc(t.url.slice(0, 80))}</a></td><td>${t.n}</td></tr>`).join('')}</table></div></div>`; }).join('')}
   <div class="card"><h3>回答原文 <span class="small mute">抽查用，品牌名标亮</span></h3><div class="row">${P.map(([pid]) => ['品类推荐', '品牌情绪', '联系方式'].map((k) => `<button class="sm ghost" onclick="ans('${pid}','${k}')">${cfg[pid]?.name} · ${k}</button>`).join('')).join('')}</div><div id="ans"></div></div>`);
@@ -203,22 +205,107 @@ async function s5() {
     <div class="row" style="margin-top:10px"><button class="sm" onclick="addSug()">把勾选的加入待办</button><button class="sm ghost" onclick="addManual()">+ 自己加一条</button></div>
     <div class="small mute" style="margin-top:6px">这些平台就是要去发稿的地方。自己没号的平台，就去找能发的渠道；实在找不到，就先发能发的。</div></div>
   <div class="grid2">
-    <div class="card"><h3>① 品牌资料（知识库）</h3><textarea id="kb" style="min-height:220px" placeholder="品牌名、做什么、适合谁、价格、地址、电话、官网、常见问题……所有稿件只能用这里写过的事实">${esc(w.kb)}</textarea>
-      <div class="row" style="margin-top:8px"><button class="sm ghost" onclick="saveW()">保存</button></div></div>
+    <div class="card"><h3>① 品牌资料（知识库）</h3>
+      <div class="row" style="margin-bottom:8px"><button class="sm ghost" onclick="$('#kbf').click()">导入文件（Word / PDF / TXT）</button><input id="kbf" type="file" multiple accept=".docx,.pdf,.txt,.md,.html,.htm" style="display:none" onchange="importFiles(this)"><input id="kbu" placeholder="或贴网页链接（官网、公众号文章）" style="flex:1;min-width:160px"><button class="sm ghost" onclick="importUrl(this)">导入网页</button></div>
+      <div class="small mute" id="kbmsg" style="margin-bottom:6px">导入的内容接在已有资料后面。老版 .doc 先用 Word 另存为 .docx；扫描版 PDF 是图片，读不出字。</div>
+      <textarea id="kb" style="min-height:220px" placeholder="品牌名、做什么、适合谁、价格、地址、电话、官网、常见问题……所有稿件只能用这里写过的事实">${esc(w.kb)}</textarea>
+      ${w.kbIssues?.length ? `<div class="hint" style="margin:8px 0 0;background:var(--warn-soft);border-color:var(--warn)"><b style="color:var(--warn)">资料里有 ${w.kbIssues.length} 处数字可能前后矛盾</b>（自动找的，不一定都是错，逐条确认）${w.kbIssues.map((x) => `<div style="margin-top:4px">· <b>${esc(x.what)}</b>：${x.values.map(esc).join(' / ')}<br><span class="mute">${esc(x.tip)}</span></div>`).join('')}</div>` : w.kb ? '<div class="small mute" style="margin-top:6px">没发现前后矛盾的数字。</div>' : ''}
+      <div class="row" style="margin-top:8px"><button class="sm ghost" onclick="saveW().then(s5)">保存并检查</button><span class="spacer"></span><select id="kp" style="width:auto">${provOpts()}</select><button class="sm" onclick="organizeKb(this)">AI 整理成清单</button>${w.kbBefore ? '<button class="sm ghost" onclick="undoKb()">撤销整理</button>' : ''}</div>
+      <div class="small mute" style="margin-top:4px">AI 整理：按公司信息、产品和服务、价格、资质、案例、联系方式、常见问题归类，只搬不改，矛盾的数字两条都留着并标【矛盾】。整理完逐条核对。</div></div>
     <div class="card"><h3>② 母稿 ${w.master ? '<span class="chip ok">已生成</span>' : ''}</h3>
-      ${w.master ? `<div class="ans" style="max-height:220px">${esc(w.master.text)}</div>` : '<div class="small mute">品牌资料填好后生成。母稿是一篇完整介绍，后面的子稿都从它拆出去。</div>'}
+      ${w.master ? `<div class="ans" style="max-height:220px">${esc(w.master.text)}</div><div class="small mute" style="margin-top:4px">${w.master.text.replace(/\s/g, '').length} 字（目标 3000~5000 字；资料少就会短，先补资料）</div>${checksHtml(w.master.checks)}` : '<div class="small mute">品牌资料填好后生成，3000~5000 字。母稿是一篇完整介绍，后面的子稿都从它拆出去。</div>'}
       <div class="row" style="margin-top:8px"><select id="mp" style="width:auto">${provOpts()}</select><button class="sm" onclick="genMaster(this)">${w.master ? '重新生成母稿' : '生成母稿'}</button></div></div>
   </div>
   <div class="card"><h3>写稿提示词 <span class="small mute">示范版，可以整段改。{平台}{问题}{知识库}{母稿} 会自动替换</span></h3>
     <textarea id="pr" style="min-height:200px">${esc(w.prompt)}</textarea>
     <div class="row" style="margin-top:8px"><button class="sm ghost" onclick="saveW()">保存</button><button class="sm ghost" onclick="$('#pr').value=${esc(JSON.stringify(w.defaultPrompt))};saveW()">恢复示范版</button></div></div>
-  <div class="card"><h3>③ 子稿 <span class="chip gray">${w.drafts.filter((d) => d.text).length} / ${w.drafts.length}</span><span class="spacer"></span><select id="dp" style="width:auto">${provOpts()}</select><button class="sm" onclick="genAll(this)">生成所有还没写的</button></h3>
+  <div class="card"><h3>③ 子稿 <span class="chip gray">${w.drafts.filter((d) => d.text).length} / ${w.drafts.length}</span><span class="spacer"></span><select id="dp" style="width:auto">${provOpts()}</select><button class="sm" onclick="genAll(this)">生成所有还没写的</button><button class="sm ghost" onclick="exportMd()">导出 Markdown</button></h3>
     ${w.drafts.length ? w.drafts.map((d) => `<div class="card" style="background:var(--panel2)"><div class="row"><b>${esc(d.platform)}</b><span>回答「${esc(d.question)}」</span><span class="spacer"></span>${d.text ? '<span class="chip ok">已写</span>' : '<span class="chip gray">未写</span>'}<button class="sm ghost" onclick="genOne('${d.id}',this)">${d.text ? '重写' : '生成'}</button><button class="sm ghost" onclick="delD('${d.id}')">删除</button></div>
       ${d.why ? `<div class="small mute">${esc(d.why)}</div>` : ''}
-      ${d.text ? `<label class="field" style="margin-top:8px">标题<input id="t_${d.id}" value="${esc(d.title)}"></label><label class="field" style="margin-top:6px">正文（可以直接改，改完点保存）<textarea id="x_${d.id}" style="min-height:200px">${esc(d.text)}</textarea></label><div class="row" style="margin-top:6px"><button class="sm ghost" onclick="saveD('${d.id}')">保存修改</button><button class="sm ghost" onclick="navigator.clipboard.writeText($('#x_${d.id}').value);this.textContent='已复制'">复制正文</button></div>` : ''}</div>`).join('') : '<div class="small mute">上面加了待办，这里就会出现。</div>'}</div>
-  <div class="hint">发之前人工过一遍：事实对照品牌资料、没有「第一」「最好」这类绝对化用语、符合平台规则。AI 写的稿不检查就发，出了错是你的品牌背。</div>
+      ${d.text ? `<label class="field" style="margin-top:8px">标题<input id="t_${d.id}" value="${esc(d.title)}"></label>${checksHtml(d.checks)}<label class="field" style="margin-top:6px">正文（可以直接改，改完点保存会重新检查）<textarea id="x_${d.id}" style="min-height:200px">${esc(d.text)}</textarea></label><div class="row" style="margin-top:6px"><button class="sm ghost" onclick="saveD('${d.id}')">保存修改</button><button class="sm ghost" onclick="navigator.clipboard.writeText($('#x_${d.id}').value);this.textContent='已复制'">复制正文</button></div>` : ''}</div>`).join('') : '<div class="small mute">上面加了待办，这里就会出现。</div>'}</div>
+  <div class="hint">每篇稿生成后自动查 8 项：数字有出处、标题和开头扣题、家数对得上、品牌名写对了、和其他子稿不重复、没有违规词、联系方式对得上、没有 AI 腔。检查过了不等于能发，最后还是要人读一遍，出了错是你的品牌背。</div>
   <div class="row"><span class="spacer"></span><button onclick="go(6)">下一步：发布</button></div>`);
   window._sug = sug.items;
+}
+function checksHtml(c) {
+  if (!c) return '';
+  const bad = c.items.filter((i) => !i.ok);
+  return `<details style="margin-top:8px"${bad.length ? ' open' : ''}><summary class="small" style="cursor:pointer">自动检查 <span class="chip ${bad.length ? 'warn' : 'ok'}">${c.pass} / ${c.total} 项通过</span></summary>
+    <table style="margin-top:4px">${c.items.map((i) => `<tr><td style="white-space:nowrap">${i.ok ? '<span class="chip ok">通过</span>' : '<span class="chip warn">要看</span>'} ${esc(i.name)}</td><td class="small">${esc(i.detail)}</td></tr>`).join('')}</table></details>`;
+}
+// 知识库导入：Word(.docx) 在浏览器里解压读正文，PDF 用 pdf.js 读文字层，网页交给本机服务去抓
+async function unzipEntry(buf, name) {
+  const v = new DataView(buf); let e = buf.byteLength - 22;
+  while (e >= 0 && v.getUint32(e, true) !== 0x06054b50) e--;
+  if (e < 0) throw new Error('不是有效的 .docx 文件');
+  let p = v.getUint32(e + 16, true); const n = v.getUint16(e + 10, true); const dec = new TextDecoder();
+  for (let k = 0; k < n; k++) {
+    const method = v.getUint16(p + 10, true), csize = v.getUint32(p + 20, true), fl = v.getUint16(p + 28, true), xl = v.getUint16(p + 30, true), cl = v.getUint16(p + 32, true), off = v.getUint32(p + 42, true);
+    const fname = dec.decode(new Uint8Array(buf, p + 46, fl));
+    if (fname === name) {
+      const data = new Uint8Array(buf, off + 30 + v.getUint16(off + 26, true) + v.getUint16(off + 28, true), csize);
+      if (method === 0) return dec.decode(data);
+      return await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text();
+    }
+    p += 46 + fl + xl + cl;
+  }
+  throw new Error('文件里找不到正文');
+}
+async function readDocx(f) {
+  const xml = new DOMParser().parseFromString(await unzipEntry(await f.arrayBuffer(), 'word/document.xml'), 'application/xml');
+  const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+  return [...xml.getElementsByTagNameNS(W, 'p')].map((p) => [...p.getElementsByTagNameNS(W, '*')].map((x) => x.localName === 't' ? x.textContent : x.localName === 'tab' ? '\t' : x.localName === 'br' ? '\n' : '').join('')).filter((l) => l.trim()).join('\n');
+}
+async function readPdf(f) {
+  const pdfjs = await import('/vendor/pdfjs/pdf.min.mjs');
+  pdfjs.GlobalWorkerOptions.workerSrc = '/vendor/pdfjs/pdf.worker.min.mjs';
+  const doc = await pdfjs.getDocument({ data: await f.arrayBuffer(), cMapUrl: '/vendor/pdfjs/cmaps/', cMapPacked: true }).promise;
+  const out = [];
+  for (let i = 1; i <= doc.numPages; i++) {
+    const tc = await (await doc.getPage(i)).getTextContent(); let line = '';
+    for (const it of tc.items) { line += it.str; if (it.hasEOL) { out.push(line); line = ''; } }
+    if (line) out.push(line);
+  }
+  // 有些 PDF 用康熙部首字形存汉字（⼊⾃⼈），换回常用字
+  return out.map((l) => l.trim()).filter(Boolean).join('\n').replace(/[\u2F00-\u2FD5]/g, (c) => c.normalize('NFKC'));
+}
+function appendKb(label, text) {
+  const t = text.trim(); if (!t) throw new Error(label + '：没读出文字（扫描版 PDF 是图片，要先转文字）');
+  const kb = $('#kb'); kb.value = (kb.value.trim() ? kb.value.trim() + '\n\n' : '') + `【来自：${label}】\n` + t;
+  return t.length;
+}
+async function importFiles(inp) {
+  const msg = []; $('#kbmsg').textContent = '读取中…';
+  for (const f of inp.files) {
+    try {
+      const ext = f.name.split('.').pop().toLowerCase();
+      if (ext === 'doc') throw new Error('老版 .doc 读不了，用 Word 另存为 .docx 再导入');
+      const text = ext === 'docx' ? await readDocx(f) : ext === 'pdf' ? await readPdf(f) : ['html', 'htm'].includes(ext) ? new DOMParser().parseFromString(await f.text(), 'text/html').body.innerText : await f.text();
+      msg.push(`${f.name} 导入 ${appendKb(f.name, text)} 字`);
+    } catch (e) { msg.push(`${f.name} 失败：${e.message}`); }
+  }
+  inp.value = ''; await saveW(); s5().then(() => { $('#kbmsg').textContent = msg.join('；'); });
+}
+async function importUrl(b) {
+  const url = $('#kbu').value.trim(); if (!url) return;
+  busy(b, '抓取中…');
+  const r = await api('POST', '/api/import/url', { url });
+  if (r.error) { alert(r.error); b.disabled = false; b.textContent = '导入网页'; return; }
+  const n = appendKb(r.title || url, r.text); await saveW(); s5().then(() => { $('#kbmsg').textContent = `网页导入 ${n} 字，看一遍删掉导航、广告这类无关内容`; });
+}
+async function organizeKb(b) {
+  await saveW(); if (!$('#kb').value.trim()) return alert('先导入或填写品牌资料');
+  busy(b, '整理中，约 30~90 秒…');
+  const r = await api('POST', '/api/kb/organize', { project: S.project.id, provider: $('#kp').value });
+  if (r.error) alert(r.error); s5();
+}
+async function undoKb() { if (!confirm('撤销整理，换回整理前的资料？')) return; await api('POST', '/api/kb/undo', { project: S.project.id }); s5(); }
+async function exportMd() {
+  const w = await api('GET', '/api/writing?project=' + S.project.id);
+  const ds = w.drafts.filter((d) => d.text); if (!ds.length) return alert('还没有写好的稿');
+  const md = ds.map((d) => `---\n回答的问题：${d.question}\n打算发的平台：${d.platform}\n自动检查：${d.checks ? `${d.checks.pass}/${d.checks.total} 项通过` : '未检查'}\n---\n\n# ${d.title}\n\n${d.text.split('\n').slice(1).join('\n').trim()}\n`).join('\n\n');
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([md], { type: 'text/markdown;charset=utf-8' }));
+  a.download = `${S.project.brand}-稿件-${new Date().toISOString().slice(0, 10)}.md`; a.click();
 }
 async function addSug() { const items = (window._sug || []).filter((_, i) => $('#sg' + i)?.checked && !$('#sg' + i).disabled); if (!items.length) return; await api('POST', '/api/drafts', { project: S.project.id, items }); s5(); }
 async function addManual() { const platform = prompt('发在哪个平台？比如：知乎、百家号、品牌官网'); if (!platform) return; const question = prompt('这篇要回答哪个问题？', S.project.questions['品类推荐']?.[0] || ''); if (!question) return; await api('POST', '/api/drafts', { project: S.project.id, items: [{ platform, question }] }); s5(); }

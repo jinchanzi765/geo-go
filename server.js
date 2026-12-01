@@ -93,12 +93,12 @@ function resumeAll() {
 
 // ---------- HTTP ----------
 const send = (res, code, v) => { res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8' }); res.end(JSON.stringify(v)); };
-const body = (req) => new Promise((ok, no) => { let s = ''; req.on('data', (c) => { s += c; if (s.length > 2e6) req.destroy(); }); req.on('end', () => { try { ok(s ? JSON.parse(s) : {}); } catch (e) { no(e); } }); });
+const body = (req) => new Promise((ok, no) => { let s = ''; req.on('data', (c) => { s += c; if (s.length > 8e6) req.destroy(); }); req.on('end', () => { try { ok(s ? JSON.parse(s) : {}); } catch (e) { no(e); } }); });
 
 const routes = {
   'GET /api/config': () => {
     const c = cfg();
-    return Object.fromEntries(Object.entries(PROVIDERS).map(([id, p]) => [id, { name: p.name, keyHint: p.keyHint, model: c.providers[id]?.model || p.defaultModel, key: mask(c.providers[id]?.key), status: c.providers[id]?.status || null }]));
+    return Object.fromEntries(Object.entries(PROVIDERS).map(([id, p]) => [id, { name: p.name, keyHint: p.keyHint, note: p.note || '', model: c.providers[id]?.model || p.defaultModel, key: mask(c.providers[id]?.key), status: c.providers[id]?.status || null }]));
   },
   'POST /api/config': async (req) => {
     const b = await body(req); const c = cfg();
@@ -114,6 +114,26 @@ const routes = {
       c.providers[b.id].status = { ok: true, sources: r.sources.length, at: new Date().toISOString() };
     } catch (e) { c.providers[b.id] = { ...(c.providers[b.id] || {}), status: { ok: false, error: String(e.message), at: new Date().toISOString() } }; }
     writeJSON(CFG, c); return c.providers[b.id].status;
+  },
+  // 知识库导入网页：本机去抓，转成纯文本（浏览器直接抓会被跨域拦）
+  'POST /api/import/url': async (req) => {
+    const b = await body(req);
+    const u = new URL(String(b.url || '').trim());
+    if (!/^https?:$/.test(u.protocol)) throw new Error('只支持 http / https 链接');
+    const r = await fetch(u, { headers: { 'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Safari/537.36', 'Accept-Language': 'zh-CN,zh;q=0.9' }, signal: AbortSignal.timeout(30000), redirect: 'follow' });
+    if (!r.ok) throw new Error(`打不开这个网页（HTTP ${r.status}）`);
+    const buf = Buffer.from(await r.arrayBuffer());
+    const head = buf.subarray(0, 4096).toString('latin1');
+    const cs = (r.headers.get('content-type') || '').match(/charset=([\w-]+)/i)?.[1] || head.match(/charset=["']?([\w-]+)/i)?.[1] || 'utf-8';
+    let html; try { html = new TextDecoder(cs.toLowerCase()).decode(buf); } catch { html = buf.toString('utf8'); }
+    const title = (html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || '').trim();
+    const main = html.match(/id=["']js_content["'][^>]*>([\s\S]*?)<\/div>\s*<script/i)?.[1] || html; // 公众号文章只取正文
+    const text = main.replace(/<(script|style|noscript|svg|nav|footer|header)[\s\S]*?<\/\1>/gi, ' ')
+      .replace(/<br\s*\/?>|<\/(p|div|li|h[1-6]|tr|section)>/gi, '\n').replace(/<[^>]+>/g, ' ')
+      .replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&')
+      .split('\n').map((l) => l.replace(/\s+/g, ' ').trim()).filter((l) => l.length > 1).join('\n');
+    if (text.length < 50) throw new Error('这个网页抓不到正文（可能要登录，或者内容是加载出来的）。把正文复制下来直接粘贴到知识库');
+    return { title: title.replace(/\s+/g, ' ').slice(0, 80), text };
   },
   'GET /api/projects': () => fs.readdirSync(path.join(DATA, 'projects')).map((id) => readJSON(path.join(pdir(id), 'project.json'))).filter(Boolean),
   'POST /api/projects': async (req) => {
@@ -158,7 +178,7 @@ http.createServer(async (req, res) => {
     if (req.method === 'GET') {
       const f = path.join(ROOT, 'public', u.pathname === '/' ? 'index.html' : path.normalize(u.pathname).replace(/^(\.\.[/\\])+/, ''));
       if (f.startsWith(path.join(ROOT, 'public')) && fs.existsSync(f) && fs.statSync(f).isFile()) {
-        const type = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' }[path.extname(f)] || 'application/octet-stream';
+        const type = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css' }[path.extname(f)] || 'application/octet-stream';
         res.writeHead(200, { 'Content-Type': type + '; charset=utf-8' }); return fs.createReadStream(f).pipe(res);
       }
     }
