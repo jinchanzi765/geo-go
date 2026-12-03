@@ -18,7 +18,6 @@ GEO Go 是一个本地运行的小工具，帮你看清 AI 怎么回答跟你品
 2. 下载本仓库：点页面上的「Code」→「Download ZIP」，解压。会用 git 的也可以：
    ```bash
    git clone https://github.com/jinchanzi765/geo-go.git
-   # 国内访问慢可以用 Gitee：https://gitee.com/golden-treasured/geo-go.git
    ```
 3. 双击文件夹里的启动文件：Mac 用「双击启动-Mac.command」，Windows 用「双击启动-Windows.bat」。浏览器会自动打开 http://localhost:3000 。
    Mac 第一次双击如果提示「无法验证开发者」：右键这个文件 →「打开」→ 再点「打开」。
