@@ -63,20 +63,31 @@ function go(n) { S.step = n; clearInterval(S.poll); nav(); [null, s1, s2, s3, s4
 const main = (h) => { $('#main').innerHTML = h; };
 
 /* 1 接入 */
+function searchLabel(r, cited) {
+  const state = r.searched ? '已搜索' : cited ? '未确认搜索' : '本次未搜索';
+  return state + (cited ? ` · 引用 ${cited} 条` : ' · 无引用') + (r.searchWarning ? ' · ' + r.searchWarning : '');
+}
+function connection(status) {
+  if (!status) return '<span class="chip gray">未测试</span>';
+  if (!status.ok) return '<span class="chip neg">未连通</span>';
+  const label = status.searched == null ? '联网有信源' : searchLabel(status, status.sources);
+  return `<span class="chip ${status.searchWarning ? 'warn' : 'ok'}">已连通 · ${esc(label)}</span>`;
+}
 async function s1() {
   S.cfg = await api('GET', '/api/config');
   main(`<h2>1. 接入 AI 平台</h2><p class="lead">填你自己的接口 Key，至少接一个才能跑。Key 只存在本机 geo-data/config.json。还没有 Key？看工具文件夹里的「怎么拿Key.md」。</p>
-  <div class="grid2">${Object.entries(S.cfg).map(([id, p]) => `<div class="card"><h3>${p.name} ${p.status ? (p.status.ok ? '<span class="chip ok">已连通 · 联网有信源</span>' : '<span class="chip neg">未连通</span>') : '<span class="chip gray">未测试</span>'}</h3>
+  <div class="grid2">${Object.entries(S.cfg).map(([id, p]) => `<div class="card"><h3>${p.name} ${connection(p.status)}</h3>
     ${p.note ? `<div class="small mute" style="margin:-4px 0 8px">${esc(p.note)}</div>` : ''}
     <label class="field">${p.keyHint}<input id="k_${id}" type="password" placeholder="${esc(p.key || '粘贴 Key')}"></label>
-    <label class="field" style="margin-top:8px">模型<input id="m_${id}" value="${esc(p.model)}"></label>
+    <label class="field" style="margin-top:8px">模型<input id="m_${id}" value="${esc(p.model)}" ${id === 'deepseek' ? 'readonly' : ''}></label>
     ${p.status && !p.status.ok ? `<div class="hint" style="margin:8px 0 0;color:var(--neg)">${esc(p.status.error)}</div>` : ''}
     <div class="row" style="margin-top:10px"><button class="sm" onclick="saveKey('${id}')">保存并测试</button></div></div>`).join('')}</div>
   <div class="hint">口径说明：GEO Go 只走接口。接口跑出来的数和手机 App 里问出来的会有差距（App 有自己的搜索和个性化），所以不要拿接口的数和 App 的数比；前后两轮都用接口、用同一批问题比，才有意义。</div>
   <div class="row"><span class="spacer"></span><button onclick="go(2)">下一步：建项目</button></div>`);
 }
 async function saveKey(id) {
-  await api('POST', '/api/config', { id, key: $('#k_' + id).value, model: $('#m_' + id).value });
+  const saved = await api('POST', '/api/config', { id, key: $('#k_' + id).value, model: $('#m_' + id).value });
+  if (saved.error) return alert(saved.error);
   main('<div class="card">测试中，会真的问一次 AI，大概 10~30 秒……</div>');
   await api('POST', '/api/config/test', { id }); s1();
 }
@@ -124,6 +135,7 @@ async function s3() {
     <span class="spacer"></span><label class="row small">每问 <input id="times" type="number" min="1" max="50" value="10" style="width:70px" oninput="est()"> 次</label><button id="startBtn" onclick="run()">开始跑</button></div>
     <div class="small mute" id="est" style="margin-top:6px"></div></div>
   <div id="live"></div>
+  ${runs.some((r) => r.live?.status === 'needsDeepSeekKey') ? '<div class="hint">旧版 DeepSeek 任务已暂停。请在第 1 步换填官方 API Key，重启工具后将使用官方接口续跑并计费。</div>' : ''}
   <div class="card"><h3>历史轮次</h3>${runs.length ? `<table><tr><th>开始时间</th><th>平台</th><th>每问次数</th><th>成功 / 失败</th><th></th></tr>${runs.map((r) => `<tr><td>${new Date(r.startedAt).toLocaleString()}</td><td>${r.providers.map((x) => S.cfg[x]?.name || x).join('、')}</td><td>${r.times}</td><td>${r.live ? `${r.live.ok} / ${r.live.failed}${r.live.status === 'running' ? ` · 进行中 ${r.live.done}/${r.live.total} <button class="sm ghost" onclick="stopRun('${r.id}')">停止</button>` : r.live.status === 'stopped' ? ' · 已停止' : ''}` : r.finishedAt ? `${r.ok} / ${r.failed}${r.stopped ? ' · 已停止' : ''}` : '中断'}</td><td><button class="sm ghost" onclick="S.runId='${r.id}';go(4)">看诊断</button></td></tr>`).join('')}</table>` : '<div class="small mute">还没跑过。</div>'}</div>`);
   window.est = () => { const n = Object.keys(S.cfg).filter((id) => $('#c_' + id)?.checked).length; const t = +$('#times').value || 0; $('#est').textContent = `${nq} 个问题 × ${t} 次 × ${n} 个平台 = ${nq * t * n} 条回答。用的是你自己的 Key，按各平台计费。`; };
   est();
@@ -140,6 +152,7 @@ async function run() {
   if (!confirm(`${busyRuns.length ? `现在已经有 ${busyRuns.length} 轮在跑，再开一轮会同时扣费。\n\n` : ''}确定开始跑 ${n} 条回答吗？会用你的 Key 按调用次数扣费。`)) return;
   S.starting = true; const btn = $('#startBtn'); if (btn) { btn.disabled = true; btn.textContent = '已开始'; }
   const r = await api('POST', '/api/runs', { project: S.project.id, providers, times: +$('#times').value });
+  if (r.error) { S.starting = false; alert(r.error); return s3(); }
   S.runId = r.id; S.starting = false; s3();
 }
 function watch(id) {
@@ -147,6 +160,7 @@ function watch(id) {
   const tick = async () => {
     const d = await api('GET', `/api/run?project=${S.project.id}&id=${id}`);
     const l = d.live; if (!l) return;
+    if (l.status === 'needsDeepSeekKey') { clearInterval(S.poll); return s3(); }
     $('#live').innerHTML = `<div class="card"><h3>跑数中 ${l.status === 'done' ? '<span class="chip ok">完成</span>' : ''}</h3><div class="prog"><div style="width:${l.done / l.total * 100}%"></div></div>
       <div class="small">${l.done} / ${l.total} · 成功 ${l.ok} · 失败 ${l.failed}</div>
       ${Object.keys(l.errors).length ? `<div class="hint" style="margin:8px 0 0">${Object.entries(l.errors).map(([e, n]) => `${esc(e)} × ${n}`).join('<br>')}</div>` : ''}
@@ -175,7 +189,7 @@ async function s4() {
     <div class="kpi"><div class="l">${nm} · 品类提及率</div><div class="v">${pct(r.category.rate)}</div><div class="h">${r.category.n} 条里 ${r.category.hit} 条提到你 · 误差 ${pct(r.category.ci[0])}~${pct(r.category.ci[1])}</div><div class="h">${r.category.avgRank ? `平均排第 ${r.category.avgRank.toFixed(1)} · 第1 ${r.category.rankDist[1]} 次 / 第2 ${r.category.rankDist[2]} / 第3 ${r.category.rankDist[3]} / 第4及以后 ${r.category.rankDist['4+']}` : '还没被排上'}</div></div>
     <div class="kpi"><div class="l">AI 给了错误电话</div><div class="v" style="${r.contact.wrongPhones.length ? 'color:var(--neg)' : ''}">${r.contact.wrongPhones.length ? r.contact.wrongPhones.reduce((a, w) => a + w.n, 0) + ' 次' : '没有'}</div><div class="h">${r.contact.wrongPhones.length ? r.contact.wrongPhones.slice(0, 3).map((w) => esc(w.phone)).join('、') : '品牌和联系方式回答里'}</div></div>
     <div class="kpi"><div class="l">联系方式给对</div><div class="v">${pct(r.contact.rate)}</div><div class="h">${r.contact.n} 条联系方式回答</div></div>
-    <div class="kpi"><div class="l">信源</div><div class="v">${r.sourceTotal}</div><div class="h">${r.citedOnly ? '品类回答正文里真正引用的' : '品类回答搜到的（这个平台不标引用）'}</div></div></div>
+    <div class="kpi"><div class="l">信源</div><div class="v">${r.sourceTotal}</div><div class="h">${r.citedOnly ? '品类回答正文里真正引用的' : '品类回答搜到的（这个平台不标引用）'}</div>${r.searched == null ? '' : `<div class="h">${r.category.n} 条品类回答中有 ${r.searched} 条确认搜索</div>`}</div></div>
   <div class="grid2">
     <div class="card"><h3>${nm} · 品类回答里谁被推荐了</h3>${[...r.category.comps.map((c) => [c.name, c.rate, 0]), [S.project.brand, r.category.rate, 1]].sort((a, b) => b[1] - a[1]).map(([n, v, me]) => `<div class="bar"><span>${esc(n)}${me ? ' <span class="chip ok">你</span>' : ''}</span><span class="tr"><span class="f ${me ? '' : 'mute'}" style="display:block;width:${v * 100}%"></span></span><span class="p">${pct(v)}</span></div>`).join('')}</div>
     <div class="card"><h3>${nm} · 引用的信源 <span class="small mute">共 ${r.sourceTotal} 条</span></h3>${r.sources.slice(0, 12).map((s) => `<div class="bar" title="${esc(s.top.map((t) => t.url).join('\n'))}"><span>${esc(s.name)} <span class="small mute">${esc(s.kind)}</span></span><span class="tr"><span class="f" style="display:block;width:${s.pct * 100}%"></span></span><span class="p">${pct(s.pct)}</span></div>`).join('')}</div>
@@ -189,7 +203,12 @@ async function ans(pid, intent) {
   const rs = await api('GET', `/api/answers?project=${S.project.id}&id=${S.runId}&provider=${pid}&intent=${encodeURIComponent(intent)}`);
   const names = [S.project.brand, ...S.project.aliases, ...S.project.competitors].filter(Boolean).sort((a, b) => b.length - a.length);
   const hl = (t) => names.reduce((s, n) => s.split(esc(n)).join(`<mark>${esc(n)}</mark>`), esc(t));
-  $('#ans').innerHTML = rs.slice(0, 20).map((r) => `<div class="ans"><b>${esc(r.q)}</b>（第 ${r.k + 1} 次）\n${r.ok ? hl(r.text.slice(0, 1500)) : '失败：' + esc(r.error)}${r.ok && r.sources?.length ? `\n<span class="small mute">引用：${r.sources.filter((s) => s.cited).map((s) => esc(s.site && s.site !== '无' ? s.site : new URL(s.url).hostname)).join(' · ') || '无'}</span>` : ''}</div>`).join('');
+  $('#ans').innerHTML = rs.slice(0, 20).map((r) => {
+    const cited = (r.sources || []).filter((s) => s.cited);
+    const search = r.searched == null ? '' : `\n<span class="small mute">${esc(searchLabel(r, cited.length))}</span>`;
+    const sites = cited.map((s) => esc(s.site && s.site !== '无' ? s.site : new URL(s.url).hostname)).join(' · ');
+    return `<div class="ans"><b>${esc(r.q)}</b>（第 ${r.k + 1} 次）\n${r.ok ? hl(r.text.slice(0, 1500)) : '失败：' + esc(r.error)}${search}${r.ok && (sites || (r.searched == null && r.sources?.length)) ? `\n<span class="small mute">引用：${sites || '无'}</span>` : ''}</div>`;
+  }).join('');
 }
 /* 5 写稿 */
 const provOpts = () => Object.entries(S.cfg).filter(([, p]) => p.status?.ok).map(([id, p]) => `<option value="${id}">${p.name}</option>`).join('');
