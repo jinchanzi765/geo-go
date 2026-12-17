@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { PROVIDERS, ask } from './lib/providers.js';
+import { PROVIDERS, DEEPSEEK_KEY_REQUIRED, ask } from './lib/providers.js';
 import { analyze } from './lib/analyze.js';
 import { writingRoutes } from './lib/writing.js';
 
@@ -47,7 +47,10 @@ async function startRun(pid, run) {
   // 续跑：已经有结果的跳过（服务重启、电脑休眠后接着跑）
   const prev = loadResults(pid, run.id);
   const have = new Set(prev.map((r) => `${r.provider}|${r.q}|${r.k}`));
-  const tasks = all.filter((t) => !have.has(`${t.provider}|${t.q}|${t.k}`));
+  const pending = all.filter((t) => !have.has(`${t.provider}|${t.q}|${t.k}`));
+  // 升级时会先自动续跑，再打开接入页。不要把尚未换 Key 的旧任务全部写成失败。
+  const needsDeepSeekKey = conf.deepseek?.key && !conf.deepseek.officialKey && pending.some((t) => t.provider === 'deepseek');
+  const tasks = needsDeepSeekKey ? pending.filter((t) => t.provider !== 'deepseek') : pending;
   const job = (jobs[run.id] = { total: all.length, done: prev.length, ok: prev.filter((r) => r.ok).length, failed: prev.filter((r) => !r.ok).length, status: 'running', errors: {}, resumed: prev.length > 0 });
   let next = 0;
   const conc = Math.max(1, Math.min(8, run.concurrency || 3));
@@ -58,11 +61,11 @@ async function startRun(pid, run) {
       for (let attempt = 0; attempt < 3; attempt++) {
         try {
           const r = await ask(t.provider, conf[t.provider], t.q);
-          rec = { ...t, ok: true, text: r.text, sources: r.sources, usage: r.usage, at: new Date().toISOString() };
+          rec = { ...t, ok: true, text: r.text, sources: r.sources, usage: r.usage, searched: r.searched, searchWarning: r.searchWarning, at: new Date().toISOString() };
           break;
         } catch (e) {
           rec = { ...t, ok: false, error: String(e.message || e), at: new Date().toISOString() };
-          if (/Key|ToolNotOpen|Arrearage|InvalidApiKey|AccessDenied|401|403/.test(rec.error)) break; // 配置类错误不重试
+          if (e.retryable === false || /Key|ToolNotOpen|Arrearage|InvalidApiKey|AccessDenied|401|403/.test(rec.error)) break; // 配置类错误不重试
           await new Promise((s) => setTimeout(s, 2000 * (attempt + 1)));
         }
       }
@@ -71,6 +74,7 @@ async function startRun(pid, run) {
     }
   }
   await Promise.all(Array.from({ length: conc }, worker));
+  if (needsDeepSeekKey && !job.stop) { job.status = 'needsDeepSeekKey'; return; }
   job.status = job.stop ? 'stopped' : 'done';
   const meta = readJSON(path.join(dir, 'runs', run.id + '.json'), run);
   writeJSON(path.join(dir, 'runs', run.id + '.json'), { ...meta, finishedAt: new Date().toISOString(), ok: job.ok, failed: job.failed, stopped: !!job.stop });
@@ -98,22 +102,50 @@ const body = (req) => new Promise((ok, no) => { let s = ''; req.on('data', (c) =
 const routes = {
   'GET /api/config': () => {
     const c = cfg();
-    return Object.fromEntries(Object.entries(PROVIDERS).map(([id, p]) => [id, { name: p.name, keyHint: p.keyHint, note: p.note || '', model: c.providers[id]?.model || p.defaultModel, key: mask(c.providers[id]?.key), status: c.providers[id]?.status || null }]));
+    return Object.fromEntries(Object.entries(PROVIDERS).map(([id, p]) => {
+      const cur = c.providers[id] || {};
+      const info = { name: p.name, keyHint: p.keyHint, note: p.note || '', model: cur.model || p.defaultModel, key: mask(cur.key), status: cur.status || null };
+      if (id === 'deepseek') {
+        info.model = p.defaultModel;
+        info.key = cur.officialKey ? '••••' : '';
+        if (!cur.officialKey) info.status = cur.key ? { ok: false, error: DEEPSEEK_KEY_REQUIRED } : null;
+        else if (cur.status?.ok && typeof cur.status.searched !== 'boolean') info.status = null;
+      }
+      return [id, info];
+    }));
   },
   'POST /api/config': async (req) => {
     const b = await body(req); const c = cfg();
     const cur = (c.providers[b.id] ||= {});
-    if (b.key) cur.key = b.key.trim();
-    if (b.model) cur.model = b.model.trim();
+    if (b.id === 'deepseek') {
+      const key = b.key?.trim() || cur.officialKey;
+      const model = PROVIDERS.deepseek.defaultModel;
+      if (b.model && b.model.trim() !== model) throw new Error('DeepSeek 联网模型已改为 deepseek-flash，请刷新页面后重新填写官方 API Key。');
+      if (!key || key === cur.key || key === c.providers.doubao?.key) {
+        throw new Error(DEEPSEEK_KEY_REQUIRED);
+      }
+      c.providers.deepseek = { officialKey: key, model };
+    } else {
+      if (b.key) cur.key = b.key.trim();
+      if (b.model) cur.model = b.model.trim();
+    }
     writeJSON(CFG, c); return { ok: true };
   },
   'POST /api/config/test': async (req) => {
-    const b = await body(req); const c = cfg();
+    const b = await body(req); const cur = cfg().providers[b.id] || {};
+    let status;
     try {
-      const r = await ask(b.id, c.providers[b.id], '今天杭州天气怎么样？');
-      c.providers[b.id].status = { ok: true, sources: r.sources.length, at: new Date().toISOString() };
-    } catch (e) { c.providers[b.id] = { ...(c.providers[b.id] || {}), status: { ok: false, error: String(e.message), at: new Date().toISOString() } }; }
-    writeJSON(CFG, c); return c.providers[b.id].status;
+      const r = await ask(b.id, cur, '今天杭州天气怎么样？');
+      const sources = b.id === 'deepseek' ? r.sources.filter((s) => s.cited).length : r.sources.length;
+      status = { ok: true, sources, searched: r.searched, searchWarning: r.searchWarning, at: new Date().toISOString() };
+    } catch (e) { status = { ok: false, error: String(e.message), at: new Date().toISOString() }; }
+    // 等待测试时用户可能已保存新 Key，不用旧配置覆盖它。
+    const c = cfg(), latest = c.providers[b.id] || {};
+    if (latest.key === cur.key && latest.officialKey === cur.officialKey && latest.model === cur.model) {
+      c.providers[b.id] = { ...latest, status };
+      writeJSON(CFG, c);
+    }
+    return status;
   },
   // 知识库导入网页：本机去抓，转成纯文本（浏览器直接抓会被跨域拦）
   'POST /api/import/url': async (req) => {
@@ -150,6 +182,7 @@ const routes = {
   },
   'POST /api/runs': async (req) => {
     const b = await body(req);
+    if (b.providers.includes('deepseek') && !cfg().providers.deepseek?.officialKey) throw new Error(DEEPSEEK_KEY_REQUIRED);
     const project = readJSON(path.join(pdir(b.project), 'project.json'));
     const run = { id: uid(), project: b.project, providers: b.providers, times: Math.max(1, Math.min(50, +b.times || 10)), concurrency: b.concurrency || 3, questions: project.questions, startedAt: new Date().toISOString() };
     writeJSON(path.join(pdir(b.project), 'runs', run.id + '.json'), run);
